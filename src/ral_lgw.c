@@ -40,6 +40,7 @@
 #include "ral.h"
 #include "lgw/loragw_reg.h"
 #include "lgw/loragw_hal.h"
+#include "analytics.h"
 #if defined(CFG_sx1302)
 #include "lgw/loragw_sx1302_timestamp.h"
 extern timestamp_counter_t counter_us; // from loragw_sx1302.c
@@ -182,6 +183,10 @@ static s2_t       txpowAdjust;    // scaled by TXPOW_SCALE
 static sL_t       last_xtime;
 static tmr_t      rxpollTmr;
 static tmr_t      syncTmr;
+#if defined(CFG_sx1302)
+static ustime_t   last_temp_read;
+#define TEMP_READ_INTERVAL_US  (30 * 1000000LL)
+#endif
 
 
 
@@ -315,6 +320,7 @@ static void rxpolling (tmr_t* tmr) {
             break; // Allow to flush RX jobs
         }
         if( pkt_rx.status != STAT_CRC_OK ) {
+            ana_count_rx(0, 0);
             if( log_shallLog(MOD_RAL|DEBUG) ) {
                 log_rawpkt(DEBUG, "", &pkt_rx);
             }
@@ -352,6 +358,19 @@ static void rxpolling (tmr_t* tmr) {
 
     }
     s2e_flushRxjobs(&TC->s2ctx);
+
+#if defined(CFG_sx1302)
+    {
+        ustime_t now = rt_getTime();
+        if (now - last_temp_read >= TEMP_READ_INTERVAL_US) {
+            float temp;
+            if (lgw_get_temperature(&temp) == LGW_HAL_SUCCESS)
+                ana_set_temperature(temp);
+            last_temp_read = now;
+        }
+    }
+#endif
+
     rt_setTimer(tmr, rt_micros_ahead(RX_POLL_INTV));
 }
 
